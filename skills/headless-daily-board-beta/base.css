@@ -288,3 +288,8 @@
 
   .eprog-foot span:last-child { white-space: nowrap; flex: none; padding-left: 6px; }
   .fcast-wrap { margin: 14px 0 4px; }
+
+/* v0.20.8: SEV-related PRs */
+tr.sev-pr td{background:rgba(220,38,38,.07)}
+tr.sev-pr td:first-child{box-shadow:inset 4px 0 0 #dc2626}
+.sevpr{display:inline-block;margin:0 0 6px;padding:2px 8px;border-radius:999px;background:#dc2626;color:#fff;font-size:12px;font-weight:600}
