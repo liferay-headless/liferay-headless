@@ -64,7 +64,7 @@ SEARCH_ROOTS = ["/root/.claude/skills", "/mnt/user-data", "/tmp/claude-0", str(P
 # in the picker; Jira account IDs and GitHub logins are looked up in the context file. The context file's
 # "Account IDs" roster is wider on purpose (it also drives ownership/exclusion rules), so it is not used as-is.
 TEAM = ["Adolfo Pérez", "Alberto Moreno Lage", "Alejandro Tardín", "Antonio Jimeno Cordero", "Beni Herrero Lorenzo",
-        "Carlos Correa García", "Daniel Raposo Sánchez", "Gábor Komáromi", "Jaime León Rosado", "Jorge González",
+        "Carlos Correa García", "Daniel Raposo Sánchez", "Gábor Komáromi", "Jorge González",
         "Jose Luis Navarro", "Magdalena Jedraszak", "Nóra Szél", "Petteri Karttunen", "Vendel Töreki",
         "PT User Headless"]
 ITERATION_FILTER_URL = f"https://liferay.atlassian.net/issues/?filter={ITERATION_FILTER}"
