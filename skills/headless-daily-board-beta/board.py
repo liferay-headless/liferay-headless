@@ -21,7 +21,7 @@ What the board shows
   (stable 2b) · 3 Milestone status · 4 Tests. Planned rows with no PR action and normal cycle time are
   listed in a folded box; exclusions folded below.
   Rows: Jira issue-type colours, topic links to the parent epic, cycle-time colours (stories red > 14d,
-  orange > 7d; epics red > 65d, orange > 45d), PRs & review and Other updates in separate columns.
+  orange > 7d; epics red > 86.88d, orange > 45d), PRs & review and Other updates in separate columns.
   Milestone status: Headless epics only, Size column, (1) committed = milestone Fix Version, (2) active but
   not committed (discovery excluded), each sorted by cycle time desc, with flags.
   v0.20.0 milestone model: Stories+Tasks under committed epics (epics.json "children"), expected = max(created,
@@ -29,7 +29,7 @@ What the board shows
   Monte Carlo forecast from "## Cycle Time Sample" (context page) shown on tab 3 only — see forecast().
   LPP card (top row, 3rd): WORK_DIR/lpp.json {"headless": 6.8, "company": 8.41, "since": "YYYY-MM-DD"} — Headless
   LPP Time to Solution P75 (days) as the bar, all product teams as the tick; no file = no card.
-  AVD tiles (goals 15d / 65d / 24d / WIP 18) show "?" until an avd.json is supplied:
+  AVD tiles (goals 15d / 86.88d / 24d / WIP 18) show "?" until an avd.json is supplied:
   {"story":{"value":57,"basis":"85th pct · 8 iterations","outliers":[{"key":"LPD-1","days":40}]},
    "epic":{...}, "handoff":{...}, "wip":{"value":13}}
 """
@@ -37,7 +37,7 @@ import argparse, html, json, re, sys
 from datetime import date
 from pathlib import Path
 
-BOARD_VERSION = "0.20.2-beta"
+BOARD_VERSION = "0.20.9-beta"
 HERE = Path(__file__).parent
 
 # ── Configuration (edit here, not in SKILL.md) ─────────────────────────────
@@ -190,7 +190,8 @@ def summaries_from_jira_data(path):
                        "parent_key": p.get("key", ""), "parent_summary": pf.get("summary", ""),
                        "parent_type": (pf.get("issuetype") or {}).get("name", ""),
                        "status": (f.get("status") or {}).get("name", ""),
-                       "status_cat": ((f.get("status") or {}).get("statusCategory") or {}).get("key", "")}
+                       "status_cat": ((f.get("status") or {}).get("statusCategory") or {}).get("key", ""),
+                       "duedate": (f.get("duedate") or "")[:10]}
                 # merge: an issue can appear several times (top level, as a parent, in issuelinks);
                 # keep every non-empty value instead of letting a sparse nested reference win
                 # v0.17.3: open "is blocked by" links (Jira link type "Blocked", inward side)
@@ -203,6 +204,16 @@ def summaries_from_jira_data(path):
                                     "statusCat": (st.get("statusCategory") or {}).get("key", "")})
                 if blk:
                     rec["blocked_by"] = blk
+                # v0.20.6: related LSV (security vulnerability) tickets — priority comes with the link
+                lsv = []
+                for l in f.get("issuelinks") or []:
+                    li = l.get("outwardIssue") or l.get("inwardIssue") or {}
+                    if (li.get("key") or "").startswith("LSV-"):
+                        lf = li.get("fields") or {}
+                        lsv.append({"key": li["key"], "priority": (lf.get("priority") or {}).get("name", ""),
+                                    "status": (lf.get("status") or {}).get("name", "")})
+                if lsv:
+                    rec["lsv"] = lsv
                 cur = out.setdefault(o["key"], {})
                 for k2, v2 in rec.items():
                     if v2 and not cur.get(k2):
@@ -261,6 +272,7 @@ def build_epics(path, today):
             "days": days_since(e.get("inProgressSince"), today) if cat == "indeterminate" else 0,
             "total": e.get("total"), "done": e.get("done"), "inProgress": e.get("inProgress"),
             "priority": e.get("priority") or "", "rice": e.get("rice"), "rank": e.get("rank") or "",
+            "duedate": (e.get("duedate") or "")[:10],
             **slow.get(e["key"], {"slow14": 0, "stale100": 0}),
         })
     epics.sort(key=epic_priority_key)
@@ -442,15 +454,66 @@ def forecast(epics, children, fc, today, deadline):
             "ctP85": statistics.quantiles(ct, n=20)[16], "sampleFrom": fc.get("cycleTimesFrom"), "sampleTo": fc.get("cycleTimesTo")}
 
 
+def due_note(due, today):
+    """v0.20.5: Jira due date as a line in Other updates — any issue, any tab."""
+    try:
+        dd, td = date.fromisoformat(due[:10]), date.fromisoformat(today[:10])
+    except (TypeError, ValueError):
+        return ""
+    n = (dd - td).days
+    txt = f"{dd.day} {dd.strftime('%b')} {dd.year}"
+    if n < 0:
+        return f"⏰ Overdue — due date was {txt} ({-n} day{'s' if -n != 1 else ''} ago)"
+    if n == 0:
+        return f"⏰ Due today ({txt})"
+    return f"📅 Due date: {txt} (in {n} day{'s' if n != 1 else ''})"
+
+
+PR_KEY_RE = re.compile(r"\b(?:LPD|LPP|BPR)-\d+\b")
+
+
+def sev_pr_numbers(prs, jira_data_path, info):
+    """v0.20.8 (per Nóra): PRs whose Jira keys (title or jira_key) are a SEV bug or SEV BPR,
+    or a sub-item whose parent is one. Returns {pr_number: [sev keys]}."""
+    try:
+        jd = json.loads(Path(jira_data_path).read_text()) if jira_data_path else {}
+    except (OSError, ValueError):
+        jd = {}
+    sev = set(jd.get("sev_keys") or []) | set(jd.get("sev_bpr_keys") or [])
+    out = {}
+    for n, pr in (prs or {}).items():
+        keys = set(PR_KEY_RE.findall(pr.get("title") or ""))
+        if pr.get("jira_key"):
+            keys.add(pr["jira_key"])
+        hit = []
+        for k in sorted(keys):
+            if k in sev:
+                hit.append(k)
+            elif (info.get(k) or {}).get("parent_key") in sev:
+                hit.append(info[k]["parent_key"])
+        if hit:
+            out[int(n)] = sorted(set(hit))
+    return out
+
+
 GH_PR_RE = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+')
 
 
-def render(rep, info, milestone, it, epics, testray_html, avd, roster=None, prs=None, lpp=None):
+def render(rep, info, milestone, it, epics, testray_html, avd, roster=None, prs=None, lpp=None, sev=None):
     epic_by_name = {e["summary"].strip(): e["key"] for e in (epics or []) if e.get("summary")}
 
     def enrich(rows):
         for r in rows:
             r["prUrls"] = sorted(set(GH_PR_RE.findall(r["action"] + " " + r["url"])))
+            # v0.20.8: SEV-related PRs on this row (issue rows with the PR underneath and standalone PR rows)
+            if sev:
+                nums = {int(u.rsplit("/", 1)[1]) for u in r["prUrls"]}
+                mk = re.match(r"PR#(\d+)$", r["key"])
+                if mk:
+                    nums.add(int(mk.group(1)))
+                hits = [{"n": n, "keys": sev[n]} for n in sorted(nums) if n in sev]
+                if hits:
+                    r["sevPRs"] = hits
             i = info.get(r["key"], {})
             r["summary"], r["type"] = i.get("summary", ""), i.get("type", "")
             r["status"], r["statusCat"] = i.get("status", ""), i.get("status_cat", "")
@@ -468,6 +531,20 @@ def render(rep, info, milestone, it, epics, testray_html, avd, roster=None, prs=
                 if r["action"].strip() == "Start" and any(b.get("statusCat") != "done" for b in blk):
                     r["action"] = "Wait — blocked"
                 r["action"] = (r["action"] + "<br><br>" if r["action"] else "") + "<br><br>".join(notes)
+            # v0.20.6 (per Nóra): SEV rows show the priority of their related LSV ticket(s) in Other updates
+            if i.get("lsv"):
+                r["lsv"] = i["lsv"]
+                ln = "<br>".join(
+                    f'🛡️ <a href="https://liferay.atlassian.net/browse/{html.escape(x["key"])}" target="_blank" rel="noopener">{html.escape(x["key"])}</a>'
+                    f' priority: <b>{html.escape(x["priority"] or "—")}</b>' + (f' ({html.escape(x["status"])})' if x.get("status") else "")
+                    for x in i["lsv"])
+                r["action"] = (r["action"] + "<br><br>" if r["action"] else "") + ln
+            # v0.20.5 (per Nóra): every issue with a Jira due date shows it in Other updates
+            if i.get("duedate"):
+                r["dueDate"] = i["duedate"]
+                dn = due_note(i["duedate"], rep["date"])
+                if dn:
+                    r["action"] = (r["action"] + "<br><br>" if r["action"] else "") + dn
             # Standalone PR rows (v0.15.0): PR title + linked Jira key (and its status when known)
             mpr = re.match(r"PR#(\d+)$", r["key"])
             if mpr and prs and int(mpr.group(1)) in prs:
@@ -549,7 +626,7 @@ def plan(epic_keys):
     print(f"cloudId: {CLOUD_ID} · run independent calls in parallel · never expand changelog\n")
     print("A. Epics (searchJiraIssuesUsingJql, maxResults 50):")
     print(f"   jql: {q}")
-    print(f'   fields: ["summary","status","fixVersions","statuscategorychangedate","updated","{TSHIRT_FIELD}","priority","{RICE_FIELD}","{RANK_FIELD}"]')
+    print(f'   fields: ["summary","status","fixVersions","statuscategorychangedate","updated","duedate","{TSHIRT_FIELD}","priority","{RICE_FIELD}","{RANK_FIELD}"]')
     print(f"   → if more than {MAX_EPICS} epics: STOP and ask the user.\n")
     print('B. Iteration (searchResultMode "count"):')
     print(f"   jql: filter = {ITERATION_FILTER}")
@@ -571,7 +648,7 @@ def plan(epic_keys):
     print("Then write WORK_DIR/epics.json (compact, no raw API objects):")
     print(json.dumps({"iteration": {"total": 0, "done": 0},
                       "epics": [{"key": "LPD-1", "summary": "…", "status": "In Development", "statusCategory": "indeterminate",
-                                 "fixVersions": ["…"], "size": "2XL", "inProgressSince": "YYYY-MM-DD", "updated": "YYYY-MM-DD",
+                                 "fixVersions": ["…"], "size": "2XL", "inProgressSince": "YYYY-MM-DD", "updated": "YYYY-MM-DD", "duedate": "YYYY-MM-DD or empty",
                                  "total": 0, "done": 0, "inProgress": 0, "priority": "High", "rice": 600, "rank": "1|i2c0fz:"}],
                       "slowStories": [{"key": "LPD-2", "epic": "LPD-1", "status": "In Progress", "since": "YYYY-MM-DD"}],
                       "children": [{"key": "LPD-3", "epic": "LPD-1", "type": "Story", "status": "In Progress", "statusCategory": "indeterminate", "since": "YYYY-MM-DD"}]},
@@ -780,7 +857,10 @@ def main():
             cur = info.setdefault(k, {})
             cur.setdefault("summary", v.get("summary", "")); cur.setdefault("status", v.get("status", ""))
             cur.setdefault("status_cat", v.get("statusCategory", ""))
-    page, s = render(rep, info, milestone, it, epics, clean_testray(testray), avd, roster, prs, lpp)
+    sev = sev_pr_numbers(prs, jira_data, info)
+    page, s = render(rep, info, milestone, it, epics, clean_testray(testray), avd, roster, prs, lpp, sev)
+    nsev = sum(1 for rows in s.values() for r in rows if r.get("sevPRs"))
+    print(f"SEV-related PRs highlighted on {nsev} row(s): " + ", ".join(f"PR#{n}" for n in sorted(sev)))
     out = Path(a.out) if a.out else wd / f"board_{rep['date']}.html"
     out.write_text(page)
     print(f"Board {BOARD_VERSION} → {out}")

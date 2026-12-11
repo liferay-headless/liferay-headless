@@ -3,7 +3,7 @@ name: "headless-daily-board-beta"
 description: "BETA of the Headless Daily Actions Report with a new output: a tabbed board (progress bars, numbered tabs 1a/1b/1c/2a/2b, milestone status, tests) instead of the Confluence report page. Runs on its own (same data collection and same shared context page as the daily actions report). Use only when the user asks for the board beta / headless-daily-board-beta."
 ---
 
-# Headless Daily Board — BETA (v0.20.2-beta)
+# Headless Daily Board — BETA (v0.20.9-beta)
 
 > **What this skill is:** the full Headless Daily Actions Report pipeline — data collection, files, the shared
 > context page (run memory: Sprint Metadata, rosters, Changelog Cache, State Snapshot, PR Snapshot, Slack Thread
@@ -62,6 +62,27 @@ description: "BETA of the Headless Daily Actions Report with a new output: a tab
   is on the Account IDs roster (e.g. David Aragonés's Platform Experience tasks). Rule 5a in `should_exclude()`.
   Also: right after Step 0 sync-in, strip the blank line Confluence adds after each `## Section` heading before
   running `assemble_slack_data.py` (otherwise it reads an empty Team Slack Names roster).
+> - **Due-date order for SEVs and LPPs (v0.20.4, per Nóra 2026-12-09):** in 1a, 2a Needs Owner and 2b Assigned,
+>   Fire/Critical LPPs, zero-day SEVs and Fire/Critical/Blocker SEVs stay on top (priority beats due date). All other
+>   SEVs and LPPs are one block at the High SEV position: LPPs with heat score ≥ 40 first (by heat), then — in 2a only —
+>   LPPs without a due date (new, untouched), then by Jira due date, closest or overdue first (same date: heat, then
+>   oldest), and items without a due date last. Other rows keep their tier order. Built into `_due_block_key()` in
+>   `headless_daily_report.py` — nothing to do per run.
+> - **Due date in Other updates (v0.20.5, per Nóra 2026-12-09):** any issue on any tab with a Jira due date shows
+>   "📅 Due date: … (in N days)" / "⏰ Due today" / "⏰ Overdue — due date was … (N days ago)" in Other updates; epics on
+>   tab 3 get a "Due …" flag. Call A of `board.py --plan` asks for `duedate` — write it to epics.json as `"duedate"`.
+> - **LSV priority on SEV rows (v0.20.6, per Nóra 2026-12-09):** rows linked to an LSV ticket show
+>   "🛡️ LSV-… priority: High (status)" in Other updates, from the issuelinks already fetched — nothing to do per run.
+> - **SEVs by LSV priority (v0.20.7, per Nóra 2026-12-09):** in the SEV+LPP block the regular LPPs come first (by the
+>   v0.20.4 rules), then the SEVs ordered by their related LSV ticket's priority (Critical → High → Medium → Low), then
+>   due date. Built into `_due_block_key()` / `_lsv_rank()` — nothing to do per run.
+> - **SEV-related PRs highlighted (v0.20.8, per Nóra 2026-12-10):** rows with a PR whose Jira key is a SEV bug/BPR (or a
+>   sub-item of one) get a red background and a "🛡️ SEV PR#n" badge in "PRs & review" — nothing to do per run.
+> - **Slack via the Slack connector (v0.20.9, per Nóra 2026-12-11):** the Slack step reads Slack with the Slack
+>   connector (`slack_read_channel` + `slack_read_thread`), not Chrome. Two channels every run: #t-dxp-headless
+>   (C5E1CRLJY, every [bracketed-title] message) and #maintenance-release-status (C06MJT9615J, only threads whose title
+>   contains "Headless"; Nóra's own replies there don't count as an answer). No more manual thread links. Steps: see
+>   "Slack Needs Owner" below. Chrome scraping stays as the fallback only when the connector's tools are missing or fail twice.
 > Everything else (Step 0 context sync, Step 1 collection, 1a/1b, guardrails, budget checkpoints) applies as written.
 
 
@@ -405,7 +426,25 @@ Set `parent_key` and `lpp_fix_key` to `null` in the initial scrape — they get 
 
 `headless_daily_report.py` *also* has its own live-lookup fallback for this (`merge_prs()` calls `jira_get_issue` directly over HTTPS when it sees an unresolved PR), which can make it look like this step is optional — **it is not.** That fallback needs `ATLASSIAN_TOKEN`, and direct HTTPS from a Claude sandbox to `liferay.atlassian.net` is proxy-blocked in every environment seen so far (see the Publish section below), so the fallback fails silently for every single PR, every time, in practice. On 2026-07-29 this step was skipped ("the script resolves them" was taken at face value), and three PRs that were genuinely subtasks of in-sprint stories (e.g. LPD-96499's own subtasks) were published as standalone rows — caught only because the report's actual owner reviewed it line by line against what she knew was true. Do the `getJiraIssue` resolution yourself before ever calling `assemble`-adjacent build steps; don't rely on the script noticing it needs to.
 
-### Slack Needs Owner (Chrome MCP — no Slack connector available for this org)
+### Slack Needs Owner (Slack connector — v0.20.9; Chrome below is the fallback)
+
+**Primary path (Slack connector, v0.20.9).** Load the tools once: `ToolSearch select:mcp__Slack__slack_read_channel,mcp__Slack__slack_read_thread`.
+1. For each channel — `C5E1CRLJY` (#t-dxp-headless) and `C06MJT9615J` (#maintenance-release-status) — call
+   `slack_read_channel(channel_id, oldest=<unix time of today 00:00 UTC minus 7 days>, limit=100)` (detailed format; follow
+   `cursor` if there are more). Each parent shows `Message TS`, author, `[Title]` and `Thread: N replies`.
+   Skip messages without a `[bracketed title]`. In #maintenance-release-status keep only titles containing "Headless".
+2. For every kept parent with N > 0 replies: `slack_read_thread(channel_id, message_ts, response_format="concise")` and
+   note the distinct reply authors (the first `>` block is the parent message itself — leave it out).
+3. Write `WORK_DIR/slack_threads.json` (Write tool), one object per kept parent:
+   `{"channel_id","ts","title","author","posted":"YYYY-MM-DD","reply_count","reply_authors":[...]}`.
+4. `python3 SKILL_DIR/assemble_slack_data.py connector --threads WORK_DIR/slack_threads.json --sprint-context WORK_DIR/context_scratch.md --out WORK_DIR/slack_data.json`
+   It applies the 7-day window, the Headless filter, the roster check (Team Slack Names), the "Nóra doesn't count in
+   #maintenance-release-status" rule and dismiss overrides, builds the permalinks, and updates the Slack Thread Snapshot.
+   It stops if a thread with replies has no `reply_authors`, or if the roster is empty.
+This replaces the manual #maintenance-release-status entries Nóra used to send — don't hand-write slack_data.json any more.
+Fallback: only if the Slack tools are not in the session or fail twice, use the Chrome steps below and tell Nóra.
+
+**Chrome fallback (pre-v0.20.9):**
 
 There is no Slack connector for this workspace, so this reuses the same Chrome-scraping approach as Open Pull Requests. **All judgment calls (window, roster matching, dismiss/re-flag logic) live in `assemble_slack_data.py` — Claude's job here is purely mechanical scraping.** Run this by default on every run. Only skip it if Chrome MCP is genuinely unavailable, or the user has explicitly said to skip it for this run — and if you do skip it, say so plainly before the approval gate, not just as a footnote afterward (2026-07-15: a silently-skipped run missed a real unanswered thread until a team meeting caught it).
 
@@ -636,7 +675,7 @@ If an individual `getJiraIssue` call fails for a given issue, skip just that one
 
 **Temp files:** Any intermediate files created during this step (chunks, payloads, etc.) must be written to `/tmp/` — never to `SKILL_DIR` or `WORK_DIR` — **except** where the `/tmp/` permission note just above applies.
 
-#### 1b. Slack Needs Owner (run by default — Chrome MCP only — see "Slack Needs Owner" under Input above)
+#### 1b. Slack Needs Owner (run by default — Slack connector, Chrome fallback — see "Slack Needs Owner" under Input above)
 
 Scan → open each candidate thread that needs it → classify. This runs on every report by default. Only skip it (omit `--slack-data-file`) if Chrome MCP isn't available, or the user has explicitly said to skip it for this run — and flag that decision to the user before the approval gate, not only in the post-publish summary (2026-07-15 incident: a silent skip missed a real unanswered thread).
 
@@ -680,7 +719,7 @@ changelogs here; no subagent needed (~5 + 3×epics small calls). Budget checkpoi
    **AVD metrics (section 3) — stored, never "?" (2026-10-16, per Nóra).** The four AVD numbers live in the
    `## AVD Metrics` section of the shared context page (synced into `WORK_DIR/context_scratch.md` in Step 0), e.g.
    `{"story": {"value": 45, "since": "2026-10-16"}, "epic": {"value": 119, "since": "2026-10-16"}, "handoff": {"value": 72.7, "since": "2026-10-16"}, "wip": {"value": 13, "since": "2026-10-16"}, "last_reviewed": "2026-10-16"}`
-   (`since` = the date that number last changed; goals are fixed in the board: story 15d, epic 65d, handoff 24d, WIP ≤ 18).
+   (`since` = the date that number last changed; goals are fixed in the board: story 15d, epic 86.88d, handoff 24d, WIP ≤ 18).
    - **Ask on every run, before building:** show Nóra the stored numbers with their dates and ask with AskUserQuestion
      whether there are new AVD numbers (options: "No change — keep these" / "Yes — I'll paste the new numbers").
      If the run is unattended, don't block: use the stored numbers and put the question in the run summary instead.

@@ -112,7 +112,7 @@ def usage_fail(msg: str) -> None:
 
 def _read_md_json_section(text: str, section_name: str) -> dict | list | None:
     m = re.search(
-        r"^## " + re.escape(section_name) + r"\n```json\n(.*?)```",
+        r"^## " + re.escape(section_name) + r"\n\s*```json\n(.*?)```",
         text,
         re.DOTALL | re.MULTILINE,
     )
@@ -127,7 +127,7 @@ def _read_md_json_section(text: str, section_name: str) -> dict | list | None:
 def _write_md_json_section(path: Path, section_name: str, data: dict | list) -> None:
     text = path.read_text(encoding="utf-8")
     pattern = re.compile(
-        r"(^## " + re.escape(section_name) + r"\n```json\n)(.*?)(```)",
+        r"(^## " + re.escape(section_name) + r"\n\s*```json\n)(.*?)(```)",
         re.DOTALL | re.MULTILINE,
     )
     replacement_json = json.dumps(data, ensure_ascii=False, indent=2)
@@ -525,6 +525,111 @@ def run_dismiss(args: argparse.Namespace) -> None:
           f"changes (currently {thread.get('reply_count', 0)}).")
 
 
+# ── Mode 4: connector (v0.20.9 board beta — Slack connector instead of Chrome) ──
+
+# Channels read every run. "filter" = a thread is only a candidate when its
+# title contains this text (case-insensitive); None = every bracketed-title
+# message counts. "ignore_repliers" = Slack names whose replies do NOT count
+# as an answer in that channel (Nóra pinging a developer in a release thread
+# is not an answer — the release team is still waiting for the dev team).
+CONNECTOR_CHANNELS = {
+    "C5E1CRLJY": {"name": "t-dxp-headless", "filter": None, "ignore_repliers": [],
+                  "title_prefix": ""},
+    "C06MJT9615J": {"name": "maintenance-release-status", "filter": "headless",
+                    "ignore_repliers": ["Nóra Szél"],
+                    "title_prefix": "#maintenance-release-status: "},
+}
+
+
+def run_connector(args: argparse.Namespace) -> None:
+    """
+    Input: a JSON array Claude writes straight from the Slack connector
+    (slack_read_channel + slack_read_thread), one object per parent message:
+      {"channel_id": "C5E1CRLJY", "ts": "1796908585.873179",
+       "title": "Site Template Sync ...",          # text inside [ ... ]
+       "author": "Christian Berndt", "posted": "2026-12-10",
+       "reply_count": 7,
+       "reply_authors": ["Christian Berndt"]}     # distinct reply authors,
+                                                  # parent message excluded
+    Messages without a [bracketed title] are not listed (same rule as the
+    Chrome scan). Same output and snapshot handling as `classify`.
+    """
+    as_of = date.fromisoformat(args.as_of_date) if args.as_of_date else date.today()
+    path = Path(args.threads)
+    if not path.exists():
+        usage_fail(f"--threads file not found: {path}")
+    threads: list[dict] = json.loads(path.read_text(encoding="utf-8"))
+
+    sprint_context_path = Path(args.sprint_context)
+    if not sprint_context_path.exists():
+        usage_fail(f"--sprint-context file not found: {sprint_context_path}")
+    roster_names = roster_slack_names_lower(load_roster(sprint_context_path))
+    if not roster_names:
+        fail("Team Slack Names roster is empty — stop: every thread would look unanswered.")
+
+    snapshot = load_snapshot(sprint_context_path)
+    prev_threads: dict = snapshot.get("threads", {})
+    window_start = as_of - timedelta(days=args.window_days)
+
+    bad = [t.get("title", "?") for t in threads
+           if t.get("reply_count", 0) > 0 and not t.get("reply_authors")]
+    if bad:
+        fail("Thread(s) with replies but no reply_authors (read them with "
+             "slack_read_thread first): " + "; ".join(bad[:5]))
+
+    results, new_snapshot_threads = [], {}
+    skipped_filter = skipped_window = 0
+    for t in threads:
+        ch = CONNECTOR_CHANNELS.get(t["channel_id"])
+        if ch is None:
+            fail(f"Unknown channel {t['channel_id']} — add it to CONNECTOR_CHANNELS.")
+        title = re.sub(r":fire:\s*", "🔥 ", t["title"])
+        title = re.sub(r":[a-z0-9_+\-]+:\s*", "", title).strip()
+        if ch["filter"] and ch["filter"] not in title.lower():
+            skipped_filter += 1
+            continue
+        posted = date.fromisoformat(t["posted"])
+        if posted < window_start:
+            skipped_window += 1
+            continue
+        ts = str(t["ts"])
+        thread_id = "p" + ts.replace(".", "")
+        permalink = f"https://liferay.slack.com/archives/{t['channel_id']}/{thread_id}"
+        ignore = {n.strip().lower() for n in ch["ignore_repliers"]}
+        authors = [a for a in t.get("reply_authors", [])
+                   if a.strip().lower() not in ignore]
+        answered = any(a.strip().lower() in roster_names for a in authors)
+        reply_count = int(t.get("reply_count", 0))
+
+        prev = prev_threads.get(thread_id, {})
+        dismissed = bool(prev.get("dismissed")) and prev.get("reply_count_at_dismiss") == reply_count
+        status = "answered" if answered else ("dismissed" if dismissed else "unanswered")
+        shown_title = ch["title_prefix"] + title
+        new_snapshot_threads[thread_id] = {
+            "title": shown_title, "reply_count": reply_count, "status": status,
+            "dismissed": dismissed,
+            "reply_count_at_dismiss": prev.get("reply_count_at_dismiss") if dismissed else None,
+            "last_checked": as_of.isoformat(),
+        }
+        if status == "unanswered":
+            results.append({
+                "permalink": permalink, "title": shown_title,
+                "author": t.get("author", ""), "created_date": posted.isoformat(),
+                "age_days": (as_of - posted).days, "reply_count": reply_count,
+            })
+
+    results.sort(key=lambda r: -(r["age_days"] or 0))
+    Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    snapshot["date"] = as_of.isoformat()
+    snapshot["threads"] = new_snapshot_threads
+    save_snapshot(sprint_context_path, snapshot)
+    answered_n = sum(1 for x in new_snapshot_threads.values() if x["status"] == "answered")
+    dismissed_n = sum(1 for x in new_snapshot_threads.values() if x["status"] == "dismissed")
+    print(f"✅ slack_data.json written: {args.out} (source: Slack connector)")
+    print(f"   {len(results)} unanswered  |  {answered_n} answered  |  {dismissed_n} dismissed  "
+          f"|  {skipped_filter} other-team release threads  |  {skipped_window} older than window")
+
+
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -548,6 +653,13 @@ def main() -> None:
     p_dismiss.add_argument("--title-contains", required=True)
     p_dismiss.add_argument("--sprint-context", required=True)
 
+    p_conn = sub.add_parser("connector", help="Classify threads read with the Slack connector")
+    p_conn.add_argument("--threads", required=True)
+    p_conn.add_argument("--sprint-context", required=True)
+    p_conn.add_argument("--window-days", type=int, default=7)
+    p_conn.add_argument("--as-of-date", default=None, metavar="YYYY-MM-DD")
+    p_conn.add_argument("--out", default="slack_data.json")
+
     args = ap.parse_args()
     print(f"assemble_slack_data.py -- skill v{SKILL_VERSION}", file=sys.stderr)
 
@@ -557,6 +669,8 @@ def main() -> None:
         run_classify(args)
     elif args.mode == "dismiss":
         run_dismiss(args)
+    elif args.mode == "connector":
+        run_connector(args)
 
 
 if __name__ == "__main__":

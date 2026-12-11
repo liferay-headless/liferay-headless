@@ -151,14 +151,14 @@
   function daysCell(d, isEpic){
     var n = parseInt(d,10), clean = String(d).replace(/ ?[🔴🟠]/g,"");
     var ct = isEpic || /in progress|in review|in development/.test(d), cls = "";
-    if (ct && !isNaN(n)) cls = isEpic ? (n>65?"ct-red":n>45?"ct-orange":"") : (n>14?"ct-red":n>7?"ct-orange":"");
+    if (ct && !isNaN(n)) cls = isEpic ? (n>86.88?"ct-red":n>45?"ct-orange":"") : (n>14?"ct-red":n>7?"ct-orange":"");
     return '<span class="days '+cls+'">'+esc(clean)+'</span>';
   }
   function splitAction(html){
     var pr=[], other=[];
     String(html||"").split(/<br\s*\/?>\s*<br\s*\/?>/i).forEach(function(p){
       p = p.trim(); if (!p) return;
-      (/github\.com|PR#|^💬|review|merge|Changes requested/i.test(p) ? pr : other).push('<div class="note">'+p+'</div>');
+      (!/^(🛡️|📅|⏰|🔒|✅ Unblocked)/.test(p) && /github\.com|PR#|^💬|review|merge|Changes requested/i.test(p) ? pr : other).push('<div class="note">'+p+'</div>');
     });
     return [pr.join(""), other.join("")];
   }
@@ -224,6 +224,12 @@
       }
       var a = splitAction(r.action);
       var tr = document.createElement("tr");
+      // v0.20.8: SEV-related PR → red row + badge on top of "PRs & review"
+      if (r.sevPRs && r.sevPRs.length) {
+        tr.className = "sev-pr";
+        var sevTag = r.sevPRs.map(function(x){ return '<div class="sevpr">🛡️ SEV PR#'+x.n+' · '+x.keys.map(esc).join(", ")+'</div>'; }).join("");
+        a[0] = sevTag + (a[0] || "");
+      }
       if (/atlassian\.net\/browse\//.test(r.url)) tr.setAttribute("data-row-key", r.key);
       tr.innerHTML = '<td class="rk">'+(i+1)+'</td>'+
         '<td><span class="lbl '+labelCls(r.tier)+'">'+esc(r.tier)+'</span><div class="kind">'+esc(r.kind)+'</div></td>'+
@@ -252,14 +258,16 @@
       '<div class="meter-foot"><span>'+(v!=null?esc(m.basis||"85th pct · AVD"):"AVD data not connected yet")+'</span><span>'+goalTxt+'</span></div>'+
       (outl?'<div class="avd-out">Over goal: '+outl+'</div>':'')+'</div>';
   }
-  $("avd").innerHTML = tile("Story cycle time", A.story, "d", 15, "goal 15d") + tile("Epic full cycle time", A.epic, "d", 65, "goal 65d") +
+  $("avd").innerHTML = tile("Story cycle time", A.story, "d", 15, "goal 15d") + tile("Epic full cycle time", A.epic, "d", 86.88, "goal 86.88d") +
     tile("Flow handoff", A.handoff, "d", 24, "goal 24d") + tile("Epic WIP", A.wip, "", 18, "goal ≤ 18");
 
   // ── Milestone status ────────────────────────────────────
   function flags(e){
     var f = [];
+    if (e.duedate) { var dd=Math.round((new Date(e.duedate+"T00:00:00")-new Date(D.meta.date+"T00:00:00"))/864e5);
+      f.push([dd<0 ? "Overdue — due "+dshort(e.duedate)+" ("+(-dd)+"d ago)" : "Due "+dshort(e.duedate)+(dd===0?" (today)":" (in "+dd+"d)"), dd<0?"r":(dd<=7?"o":"g")]); }
     if (e.status==="Development Complete") f.push(["Dev complete — close epic","r"]);
-    if (e.days>65) f.push(["Over 65d epic cycle time","r"]);
+    if (e.days>86.88) f.push(["Over 86.88d epic cycle time","r"]);
     if (e.m_notsliced) f.push(["Not sliced yet — counts 0%","r"]);
     else if (e.m_exp!=null && e.m_exp>e.m_created) f.push([(e.m_exp-e.m_created)+" expected slice"+(e.m_exp-e.m_created>1?"s":"")+" not in Jira yet","o"]);
     if (!e.total) f.push(["No stories — slice it","o"]);

@@ -1,5 +1,35 @@
 # Changelog — headless-daily-board-beta
 
+## 0.20.9-beta (2026-12-11)
+- Slack connector (per Nóra — the company enabled the Slack connector for all Claude teams): the Slack step uses `slack_read_channel` / `slack_read_thread` instead of Chrome scraping. New `assemble_slack_data.py connector --threads …` mode takes the threads Claude lists from the connector and does the same window / roster / dismiss logic as `classify`, writing the same slack_data.json and Slack Thread Snapshot.
+- #maintenance-release-status (C06MJT9615J) is read automatically every run: threads whose title contains "Headless" are candidates; Nóra's replies there don't count as an answer (she forwards to a developer). Titles get the "#maintenance-release-status: " prefix as before. Replaces the hand-written slack_data.json entries.
+- `:fire:` in titles becomes 🔥; other `:emoji:` codes are dropped.
+- `assemble_slack_data.py` now reads/writes context sections with a blank line after the heading (fixes the 2026-07-31 "empty roster" known issue).
+- Chrome scraping is kept as a fallback only.
+- Tested on 2026-12-11 data: same 5 unanswered threads as the Chrome run plus one posted after it (István Dézsi, "Startup upgrade of the CMS site initializer fails since LPD-116147").
+
+## 0.20.8-beta (2026-12-11)
+- SEV-related PRs highlighted (per Nóra, first used 10 Dec): a PR is SEV-related when a Jira key in its title (or its jira_key) is a SEV bug or SEV BPR (`sev_keys` ∪ `sev_bpr_keys` in jira_data.json), or a sub-item whose parent is one. Every row showing such a PR (issue rows with the PR underneath and standalone PR rows, all tabs) gets a light red background, a red bar on the left and a red "🛡️ SEV PR#n · LPD-…" badge at the top of "PRs & review". `sev_pr_numbers()` + `render(..., sev=)` in board.py, `sevPRs` in board_app.js, `.sev-pr` / `.sevpr` in base.css. `--build` prints "SEV-related PRs highlighted on N row(s)".
+
+## 0.20.7-beta (2026-12-09)
+- SEV order by LSV priority (per Nóra): inside the SEV+LPP block (1a, 2a, 2b) the regular LPPs now come first (heat ≥ 40 → 2a: no due date → by due date → no due date), then all SEVs ordered by the priority of their related LSV ticket (Critical → High → Medium → Low; no LSV link → the LPD's own priority), then by due date (no due date last), then oldest first. SEVs whose LPD or LSV priority is Fire/Critical/Blocker are still lifted to the top next to the zero-day SEVs. `_lsv_rank()` reads the LSV priority from the issuelinks already in jira_data.json.
+
+## 0.20.6-beta (2026-12-09)
+- LSV priority on SEV rows (per Nóra): every row whose Jira issue links to an LSV ticket (the security vulnerability record behind a SEV bug) shows "🛡️ LSV-2491 priority: High (In Development)" in Other updates (last column), on every tab. board_app.js splitAction keeps 🛡️ / 📅 / ⏰ / 🔒 lines in Other updates even when the text contains "review". The LSV key, priority and status come from the `issuelinks` already in jira_data.json — no extra Jira calls. `summaries_from_jira_data()` collects `lsv`, `render()/enrich()` adds the line.
+
+## 0.20.5-beta (2026-12-09)
+- Due date in Other updates (per Nóra): every issue row on every tab (1a, 1b, 1c, 2a, 2b, folded) whose Jira issue has a due date gets a line in the Other updates column — "📅 Due date: 19 Dec 2026 (in 10 days)", "⏰ Due today (…)" or "⏰ Overdue — due date was 29 Nov 2026 (10 days ago)". `due_note()` in `board.py`; the date comes from `duedate` in jira_data.json (already fetched by the sprint query). Rows also carry `dueDate`.
+- Tab 3 · Milestone status: epics with a due date get a flag — "Due 22 Jan (in 44d)" (green), orange within 7 days, red "Overdue — due …". `board.py --plan` call A now asks for `duedate`; write it to epics.json as `"duedate"`.
+
+## 0.20.4-beta (2026-12-09)
+- Due-date order for SEVs and LPPs (per Nóra), in 1a Needs Attention, 2a Needs Owner and 2b Assigned. `_due_block_key()` in `headless_daily_report.py`, used by `_sort_section1` and `_sort_section2`:
+  - Fire/Critical LPPs (tier 1.2) and zero-day SEVs (tier 1.1) stay on top; SEVs with Fire/Critical/Blocker priority are lifted next to the zero-day SEVs. Priority always wins over the due date.
+  - All other SEVs and LPPs form one block at the High SEV position (after Release Blockers, before the BPRs): (0) LPPs with heat score ≥ 40 (`LPP_HIGH_HEAT`), highest heat first; (1) in 2a Needs Owner only: LPPs without a due date (new, nobody updated them yet); (2) everything with a due date, closest or overdue first — same date: heat, then oldest first; (3) no due date (2b / 1a) at the bottom of the block.
+  - Slack threads, PRs, Expedite, Release Blockers, BPRs, PTRs and planned work keep their order. Before, all SEVs came before all LPPs and both were ordered by age only.
+
+## 0.20.3-beta (2026-11-30)
+- Epic cycle time target 65d → 86.88d (per Nóra): AVD "Epic full cycle time" card goal, the tab 3 flag ("Over 86.88d epic cycle time") and the red colour for epic days. Orange stays at > 45d. Story 15d, Handoff 24d and WIP 18 unchanged.
+
 ## 0.20.0-beta (2026-11-06)
 - Milestone bar, new model (per Nóra): Stories + Tasks under the committed epics (Bugs no longer count); expected items per epic = max(created, Claude's PO slice count from the ACs, stored on the shared context page `## Milestone Slices`); epics still before Ready for Development count 0%; items in "Ready for Development"/refinement count as not started; partial credit for items in progress = age / (age + median remaining time of history items that reached that age), max 0.9; still weighted by T-shirt size.
 - Milestone deadline = 23 Dec 2026 (team's last working day), not the 1 Jan Fix Version date — `MILESTONE["end"]`.

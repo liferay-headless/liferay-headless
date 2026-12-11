@@ -4551,6 +4551,75 @@ def _today() -> date:
     return _TODAY if _TODAY is not None else date.today()
 
 
+
+# ── v0.20.4 (2026-12-09, per Nóra): due-date order for regular SEVs and LPPs ─────────
+# Fire/Critical LPPs (tier 1.2) and zero-day SEVs (tier 1.1) stay at the top; SEVs with
+# Fire/Critical/Blocker priority (LPD or related LSV) are lifted next to the zero-day SEVs. All other
+# ("High") SEVs (tier 4) and LPPs (tiers 7.x) form ONE block at the High SEV position
+# (after Release Blockers, before the BPR tiers), ordered:
+#   0. LPPs with heat score >= LPP_HIGH_HEAT (40), highest heat first
+#   1. Needs Owner list only: LPPs without a due date (new, nobody updated them yet)
+#   2. LPPs with a due date — closest (or overdue) first; same date: heat, then days
+#   3. LPPs without a due date (Assigned / 1a)
+#   4. SEVs (v0.20.7): LSV priority first (Critical → High → Medium → Low; no LSV link →
+#      the LPD priority), then due date (none last), then oldest first
+# Other rows (Slack, PRs, Expedite, Release Blockers, BPRs, PTRs, planned work) keep
+# their tier order.
+LPP_HIGH_HEAT = 40.0
+_DUE_BLOCK_TIER = 4.0
+
+
+def _row_tier_label(row: dict) -> str:
+    tk = str(row.get("tier_key") or (row.get("issue") or {}).get("_tier_key") or "")
+    return TIER_COLORS.get(tk, ("", "", ""))[1]
+
+
+def _due_block_key(row: dict, days: int, needs_owner: bool):
+    """Return the sort key for a regular SEV/LPP row, or None for any other row."""
+    label = _row_tier_label(row)
+    if not (label == "High SEV" or label.startswith("High LPP")):
+        return None
+    issue = row.get("issue") or {}
+    is_lpp = (issue.get("project") == "LPP") or label.startswith("High LPP")
+    try:
+        heat = float(issue.get("heat_score") or 0) if is_lpp else 0.0
+    except (TypeError, ValueError):
+        heat = 0.0
+    due = (issue.get("duedate") or "")[:10]
+    if not is_lpp and (str(issue.get("priority") or "") in ("Fire", "Critical", "Blocker") or _lsv_rank(issue) <= 1):
+        # Critical SEVs (not zero-day) sit with the zero-day SEVs at the top, by due date
+        return (1.1, 1, _lsv_rank(issue), due or "9999", -heat, -days)
+    if is_lpp:
+        # LPPs come before the SEVs in the block (v0.20.7, per Nóra)
+        if heat >= LPP_HIGH_HEAT:
+            group, due_k = 0, ""
+        elif not due and needs_owner:
+            group, due_k = 1, ""
+        elif due:
+            group, due_k = 2, due
+        else:
+            group, due_k = 3, ""
+        return (_DUE_BLOCK_TIER, group, 0, due_k, -heat, -days)
+    # SEVs (v0.20.7, per Nóra): priority of the related LSV ticket first, then due date
+    # (no due date last); no LSV link → the LPD's own priority.
+    return (_DUE_BLOCK_TIER, 4, _lsv_rank(issue), due or "9999-99-99", -heat, -days)
+
+
+_PRIO_RANK = {"blocker": 0, "fire": 0, "critical": 1, "highest": 1, "high": 2, "medium": 3, "low": 4, "lowest": 5}
+
+
+def _lsv_rank(issue: dict) -> int:
+    ranks = []
+    for l in issue.get("issuelinks") or []:
+        li = l.get("outwardIssue") or l.get("inwardIssue") or {}
+        if (li.get("key") or "").startswith("LSV-"):
+            p = ((li.get("fields") or {}).get("priority") or {}).get("name", "")
+            ranks.append(_PRIO_RANK.get(p.lower(), 6))
+    if ranks:
+        return min(ranks)
+    return _PRIO_RANK.get(str(issue.get("priority") or "").lower(), 6)
+
+
 def _sort_section1(rows: list[dict]) -> list[dict]:
     """
     Sort Section 1 rows by tier_num ascending, then by days.
@@ -4570,7 +4639,10 @@ def _sort_section1(rows: list[dict]) -> list[dict]:
         # 2026-10-21 (per Nóra): inside the same tier, oldest (most days) first — planned and unplanned alike
         days_sort = -days
 
-        return (tier_num, days_sort)
+        due_key = _due_block_key(row, days, needs_owner=False)
+        if due_key is not None:
+            return due_key
+        return (tier_num, 0, 0, "", 0.0, days_sort)
 
     return sorted(rows, key=_sort_key)
 
@@ -4608,7 +4680,7 @@ def _sort_section2_prs(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=_sort_key)
 
 
-def _sort_section2(rows: list[dict]) -> list[dict]:
+def _sort_section2(rows: list[dict], needs_owner: bool = False) -> list[dict]:
     """
     Sort Section 2 rows by tier ascending, then heat_score descending (LPP only),
     then days descending — oldest first inside the same tier (2026-10-21).
@@ -4632,7 +4704,10 @@ def _sort_section2(rows: list[dict]) -> list[dict]:
         # 2026-10-21 (per Nóra): LPP keeps heat score first; then oldest (most days) first for everyone
         heat_sort = -heat if project == "LPP" else 0.0
 
-        return (tier_num, heat_sort, -days)
+        due_key = _due_block_key(row, days, needs_owner=needs_owner)
+        if due_key is not None:
+            return due_key
+        return (tier_num, 0, 0, "", heat_sort, -days)
 
     return sorted(rows, key=_sort_key)
 
@@ -5269,7 +5344,7 @@ def main() -> None:
     # Sort issue rows the usual way, then prepend PR rows (longest-open first)
     # so every PR sits at the top of its Section 2 table, ahead of issue rows.
     section2a_issue_rows = _sort_section2(section2a_rows)
-    section2b_issue_rows = _sort_section2(section2b_rows)
+    section2b_issue_rows = _sort_section2(section2b_rows, needs_owner=True)  # internal 2b = board 2a Needs Owner
     section2a_pr_rows = sorted(
         section2a_pr_rows, key=lambda r: -int((r.get("pr") or {}).get("open_days", 0))
     )
