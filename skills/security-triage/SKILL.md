@@ -53,10 +53,16 @@ The skill reads these labels on every run and proposes them in **Apply the Confi
 
 | Label | Meaning | Effect on Later Runs |
 | --- | --- | --- |
-| `security-triage-batch-<slug>` | The ticket is planned in batch `<slug>`. | The ticket stays in its batch. A batch whose tickets are all still **Open** can take new tickets. |
+| `security-triage-batch-<slug>` | The ticket is planned in batch `<slug>`. | The ticket stays in its batch: **Batch** never moves it, and no run proposes another batch label for it. A batch whose tickets are all still **Open** can take new tickets. |
 | `security-triage-not-duplicate` | The user rejected a duplicate flag, or confirmed the verdict `Unique`. | **Flag Duplicates** skips the ticket, unless a candidate appeared after the label was set. |
 
-A ticket that is **In Progress** or later has left triage. The default query excludes it.
+A ticket that is **In Progress** or later has left triage. The default query excludes it, but its batch label still counts in **Read the Existing Batches**.
+
+The batch labels are read from every unresolved ticket of the team, not only from the tickets the query returns:
+
+```
+project = LPD AND "Team" = "81233281-c987-401d-8d68-85d8ad1ec2fc" AND issuetype in (Bug, "Regression Bug") AND "Cross Cutting Properties[Checkboxes]" = "Security Vulnerability" AND labels is not EMPTY AND resolution = Unresolved
+```
 
 ## Expected Output
 
@@ -127,6 +133,7 @@ Run the bundled script from the root of the `liferay-portal` checkout. `<skill d
 
 ```bash
 python3 -I "<skill directory>/scripts/collect.py" \
+	--batch-jql "<batch label query from Jira State>" \
 	--jql "<query>" \
 	--output "<output directory>" \
 	--skip-label security-triage-not-duplicate
@@ -144,7 +151,21 @@ For each ticket, the script writes `<KEY>.json` with:
 
 - `sections`: the description split by heading.
 
-It also writes `index.json`, with one line per ticket.
+- `batches`: the slugs of the ticket's own `security-triage-batch-<slug>` labels.
+
+It also writes `index.json`, with one line per ticket, and `batches.json`, which maps the slug of every existing batch to its tickets, with their status and assignee.
+
+### Read the Existing Batches
+
+Right after **Collect**, before any other step, read `batches.json` and the `batches` of each ticket. They are the plan of earlier runs, and this run keeps it:
+
+- A ticket that already has a batch label keeps its batch. **Batch** never moves it into another batch or a new one, and **Proposed Jira Changes** never adds a second batch label to it.
+
+- An existing batch keeps its slug, its tickets, and its place in the **Batches** table, including the tickets that the query no longer returns because they are **In Progress**. Mark those with their status and assignee.
+
+- When a ticket has more than one batch label, list it under **Needs Your Decision** and leave its labels as they are.
+
+The other steps still run on a batched ticket. **Flag Duplicates** may still find that it duplicates another ticket, and **Route** may still find that it belongs to another team. Then list the ticket under **Needs Your Decision**, with the proposal to remove it from its batch, and never remove a batch label without the user's confirmation.
 
 ### Flag Duplicates
 
@@ -208,7 +229,7 @@ Resolve each fix site to its module through `paths`. A fix site in `portal-kerne
 
 ### Batch
 
-Group the tickets into batches. Each batch becomes one pull request. Start from tickets that share a fix site, then the same module and root cause, then the same module. A batch must meet all of these limits:
+Group the tickets that have no batch label into batches. Each batch becomes one pull request. Start from tickets that share a fix site, then the same module and root cause, then the same module. A batch must meet all of these limits:
 
 - At most 4 tickets.
 
@@ -220,7 +241,7 @@ Group the tickets into batches. Each batch becomes one pull request. Start from 
 
 - An `Overlap` ticket joins the batch of the ticket it overlaps. When that ticket's fix is already in review, propose extending it instead.
 
-On a rerun, add a new ticket to an existing batch only when every ticket of that batch is still **Open**. Otherwise start a new batch.
+Add a ticket to an existing batch from `batches.json` only when every ticket of that batch is still **Open** and the batch stays within the limits above. Otherwise start a new batch. Never reuse the slug of an existing batch for a new one.
 
 Order the batches by priority, then by whether the code is released. A defect on master only, or behind a feature flag, must be fixed before the feature ships, but it does not hold back a batch of released fixes.
 

@@ -13,6 +13,8 @@ import urllib.request
 
 BASE_URL = "https://liferay.atlassian.net"
 
+BATCH_LABEL_PREFIX = "security-triage-batch-"
+
 CANDIDATE_LIMIT = 20
 
 FIELDS = (
@@ -341,11 +343,39 @@ def find_changes_since(ticket, base_branch):
 		"log", "--format=%h %ad %s", "--date=short",
 		f"{ticket['reproduced_at']}..{base_branch}", "--", *paths).splitlines()
 
+def get_batch_slugs(labels):
+	return sorted(
+		label[len(BATCH_LABEL_PREFIX):] for label in labels
+		if label.startswith(BATCH_LABEL_PREFIX))
+
+def read_batches(batch_jql):
+	batches = {}
+
+	for issue in search(batch_jql, "assignee,labels,priority,status,summary"):
+		fields = issue["fields"]
+
+		for slug in get_batch_slugs(fields.get("labels", [])):
+			batches.setdefault(slug, []).append({
+				"assignee": (fields.get("assignee") or {}).get("displayName"),
+				"key": issue["key"],
+				"priority": (fields.get("priority") or {}).get("name"),
+				"status": fields["status"]["name"],
+				"summary": fields["summary"],
+			})
+
+	for tickets in batches.values():
+		tickets.sort(key=lambda ticket: ticket["key"])
+
+	return dict(sorted(batches.items()))
+
 def main():
 	parser = argparse.ArgumentParser(
 		description="Collect security tickets and their duplicate candidates.")
 
 	parser.add_argument("--base-branch", default="master")
+	parser.add_argument(
+		"--batch-jql",
+		help="A query for the tickets that may carry a batch label. Writes batches.json.")
 	parser.add_argument("--jql")
 	parser.add_argument("--keys", help="Comma-separated ticket keys.")
 	parser.add_argument("--output", required=True)
@@ -361,6 +391,14 @@ def main():
 
 	os.makedirs(arguments.output, exist_ok=True)
 
+	if arguments.batch_jql:
+		batches = read_batches(arguments.batch_jql)
+
+		with open(os.path.join(arguments.output, "batches.json"), "w") as file:
+			json.dump(batches, file, indent="\t")
+
+		print(f"{len(batches)} existing batches", flush=True)
+
 	issues = search(jql, FIELDS)
 
 	history = History(arguments.base_branch, arguments.since)
@@ -369,6 +407,8 @@ def main():
 
 	for issue in issues:
 		ticket = summarize(issue)
+
+		ticket["batches"] = get_batch_slugs(ticket["labels"])
 
 		skipped_labels = sorted(set(ticket["labels"]) & set(arguments.skip_label))
 
@@ -385,6 +425,7 @@ def main():
 		top = (ticket.get("candidates") or [{}])[0]
 
 		index.append({
+			"batches": ticket["batches"],
 			"changes_since_reproduction": len(ticket.get("changes_since_reproduction") or []),
 			"components": ticket["components"],
 			"fix_sites": ticket["fix_sites"],

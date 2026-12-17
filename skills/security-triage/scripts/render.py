@@ -162,6 +162,21 @@ def _read_tickets(output):
 			"summary": ticket.get("summary") or entry.get("summary") or "",
 		}
 
+	path = os.path.join(output, "batches.json")
+
+	if os.path.exists(path):
+		for batch_tickets in _load(path).values():
+			for batch_ticket in batch_tickets:
+				ticket = tickets.setdefault(
+					batch_ticket["key"],
+					{"components": [], "fix_sites": [], "key": batch_ticket["key"], "skipped": []})
+
+				for field in ("priority", "status", "summary"):
+					ticket[field] = ticket.get(field) or batch_ticket.get(field) or ""
+
+				if batch_ticket.get("assignee"):
+					ticket["assignee"] = batch_ticket["assignee"]
+
 	return tickets
 
 
@@ -218,8 +233,15 @@ def _render(output, tickets, triage):
 
 		for key in batch.get("tickets", []):
 			ticket = tickets.get(key, {"summary": ""})
+			status = ticket.get("status")
+
+			if status and status != "Open":
+				status = " ".join(filter(None, [status, ticket.get("assignee")]))
+			else:
+				status = None
+
 			ticket_items.append(
-				f"<li>{_key_link(key)} {_chips([ticket.get('priority'), tags.get(key)])}"
+				f"<li>{_key_link(key)} {_chips([ticket.get('priority'), tags.get(key), status])}"
 				f"{_e(ticket.get('summary'))}</li>"
 			)
 
