@@ -21,13 +21,29 @@ Ticket descriptions hold working reproductions. Keep them in the output director
 
 ## Preconditions
 
-- Claude runs from a `liferay-portal` checkout. The skill reads that checkout's Git history, `.github/CODEOWNERS`, and `.claude/rules/jira.md`, and every path below is relative to its root.
+- Claude runs from a `liferay-portal` checkout. The skill reads that checkout's Git history and `.github/CODEOWNERS`, and every path below is relative to its root.
 
 - `gh` is authenticated, to look up pull requests.
 
-- Jira access works as described in `.claude/rules/jira.md`.
+- `JIRA_API_USER` and `JIRA_API_TOKEN` are set. See **Jira Access**.
 
 - The checkout is fetched (`git fetch upstream`), so that the commits of other tickets are visible.
+
+## Jira Access
+
+Send every Jira request through the plugin's `scripts/jira.sh`, at `<skill directory>/../../scripts/jira.sh`, where `<skill directory>` is the base directory of this skill, as shown when the skill loads. It reads `JIRA_API_USER` and `JIRA_API_TOKEN` itself and hands them to `curl` without putting them on the command line, so a mistyped command cannot print them:
+
+```bash
+jira.sh GET "/rest/api/3/issue/<KEY>?fields=summary,status"
+jira.sh PUT "/rest/api/3/issue/<KEY>/assignee" <body file>
+jira.sh POST "/rest/api/3/issueLink" - < <body file>
+```
+
+It prints the response body, prints the HTTP status to stderr, and exits 1 for a status of 400 or more. URL-encode a JQL query before you put it into the path, for example with `python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' '<jql>'`.
+
+- Never write a `curl` command, or any other request, that carries the credentials yourself.
+- Never print, echo, or dump `JIRA_API_USER` or `JIRA_API_TOKEN`, and never run `env`, `set`, `set -x`, `curl --verbose`, or `curl --trace` in a shell that has them.
+- When a credential appears in any output anyway, do not repeat it. Stop, and tell the user to revoke the token at id.atlassian.com, to set the new one, and to delete the conversation's log under `~/.claude/projects/`, which now holds the token.
 
 ## Input
 
@@ -253,7 +269,7 @@ Propose another component or team for a ticket when its fix sites lie outside th
 
 ### Apply the Confirmed Changes
 
-Show the **Proposed Jira Changes** list and ask the user which of them to apply. Apply only those, through the REST API (`.claude/rules/jira.md`):
+Show the **Proposed Jira Changes** list and ask the user which of them to apply. Apply only those, through `jira.sh` (see **Jira Access**):
 
 - **Duplicate link.** Look up the exact name of the duplicate link type with `GET /rest/api/3/issueLinkType`, then `POST /rest/api/3/issueLink` from the duplicate ticket to the ticket that covers it.
 

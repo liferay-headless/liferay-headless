@@ -102,7 +102,9 @@ def jira_get(path, params=None):
 		if http_error.code in (400, 403, 404):
 			return None
 
-		raise
+		sys.exit(f"Jira returned HTTP {http_error.code} for {path}.")
+	except urllib.error.URLError as url_error:
+		sys.exit(f"Jira could not be reached for {path}: {url_error.reason}")
 
 def search(jql, fields, limit=None):
 	issues = []

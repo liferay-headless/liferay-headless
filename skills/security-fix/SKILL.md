@@ -39,9 +39,25 @@ You orchestrate. Agents do the work, each with an instruction file in this skill
 
 - Claude runs from a `liferay-portal` checkout. Every path below is relative to its root.
 
-- `gh` is authenticated, and Jira access works as described in `.claude/rules/jira.md`.
+- `gh` is authenticated, and `JIRA_API_USER` and `JIRA_API_TOKEN` are set. See **Jira Access**.
 
 - The remote you open PRs against is known. For the Headless team, it is the remote that points at `liferay-headless/liferay-portal`, usually `upstream`. Ask once if it is unclear. `<remote>` below means that remote.
+
+## Jira Access
+
+Send every Jira request through the plugin's `scripts/jira.sh`, at `<skill directory>/../../scripts/jira.sh`, where `<skill directory>` is the base directory of this skill, as shown when the skill loads. It reads `JIRA_API_USER` and `JIRA_API_TOKEN` itself and hands them to `curl` without putting them on the command line, so a mistyped command cannot print them:
+
+```bash
+jira.sh GET "/rest/api/3/issue/<KEY>?fields=summary,status"
+jira.sh PUT "/rest/api/3/issue/<KEY>/assignee" <body file>
+jira.sh POST "/rest/api/3/issueLink" - < <body file>
+```
+
+It prints the response body, prints the HTTP status to stderr, and exits 1 for a status of 400 or more. URL-encode a JQL query before you put it into the path, for example with `python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' '<jql>'`.
+
+- Never write a `curl` command, or any other request, that carries the credentials yourself.
+- Never print, echo, or dump `JIRA_API_USER` or `JIRA_API_TOKEN`, and never run `env`, `set`, `set -x`, `curl --verbose`, or `curl --trace` in a shell that has them.
+- When a credential appears in any output anyway, do not repeat it. Stop, and tell the user to revoke the token at id.atlassian.com, to set the new one, and to delete the conversation's log under `~/.claude/projects/`, which now holds the token.
 
 ## Input
 
@@ -79,7 +95,7 @@ The steps run once per batch, except steps 2 to 5, which run once per ticket, in
 	1. Read the batch from the triage run when there is one: its entry in `batches` of `triage.json`, or its row in the **Batches** table of `triage.md` for an older run, and the `batch-<NN>-<slug>.md` file of the same batch. These give the modules, root cause, fix sites, and size. A ticket the run names but the label does not has left the batch, and a ticket the label names but the run does not has joined it.
 	1. When neither Jira nor a triage run knows the slug, stop, and list the batch labels that the batch label query in **Jira State** of `security-triage` finds, so that the user can pick one.
 
-1. **Fetch each ticket** as `.claude/rules/jira.md` describes (fields `summary,description,comment,components,issuelinks,status,assignee,issuetype,labels`).
+1. **Fetch each ticket** with `jira.sh GET "/rest/api/3/issue/<KEY>?fields=..."` (fields `summary,description,comment,components,issuelinks,status,assignee,issuetype,labels`).
 
 1. **Leave out a ticket** when any of these holds, with the evidence:
 
