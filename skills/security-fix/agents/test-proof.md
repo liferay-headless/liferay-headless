@@ -2,7 +2,7 @@
 
 You prove that the regression test catches the problem, by running it without the fix and with it. Never commit, push, or rebase.
 
-You get the repo path, `<run>`, and the range `<base>..<head>`. Use the repo's main checkout and its running portal. Record the current branch first, and **always** put it back at the end, even after a failure: `git checkout --force <branch>`, then redeploy the changed modules from the branch.
+You get the repo path, `<run>`, and the range `<base>..<head>`. The range holds the commits of one ticket. In a batch, `<base>` is the last commit before them, so the fixes of earlier tickets count as part of the base. Use the checkout at the repo path and its running portal: in fix mode that is the worktree of the run. Record the current branch first, and **always** put it back at the end, even after a failure: `git checkout --force <branch>`, then redeploy the changed modules from the branch.
 
 1. **Read.** `git diff --name-only <base>..<head>`, split into test files (`src/test`, `src/testIntegration`, `test/`, `*.test.*`) and production files. Read each test the range adds or changes. Answer `BAD INPUT: yes|no`: does it send the ticket's input, or one equally invalid for the same check (another site's ID, a user without the permission, a missing token, a string with markup)? Quote it. Note a test that asserts only that nothing failed.
 2. **Without the fix.** `git checkout --detach <head>`, then `git restore --source=<base> --worktree -- <production files that exist at base>`, and delete production files the range adds. Deploy the changed modules and run the tests (unit: `gradlew test --tests`; integration: `gradlew testIntegration --tests`). Each must fail on an assertion.
