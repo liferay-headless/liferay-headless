@@ -80,6 +80,45 @@ Write `triage.md` to the output directory and reply with a summary of it:
 
 1. **Proposed Jira Changes.** The exact list of links, labels, and comments that **Apply the Confirmed Changes** would make.
 
+Write the same results to `triage.json` in the output directory, so that `scripts/render.py` can turn them into `triage.html`, a local page with every ticket and its grouping. Use these fields, and leave out none of the tickets that the tables name:
+
+```json
+{
+	"base": "upstream/master",
+	"base_sha": "<SHA of the base branch>",
+	"batches": [
+		{
+			"deploy": "OSGi module | portal-kernel | portal-impl",
+			"fix_sites": ["Class.method"],
+			"modules": ["<module>"],
+			"number": 1,
+			"owners": "<CODEOWNERS handle>",
+			"root_cause": "<one line>",
+			"size": "~<n> lines",
+			"slug": "<slug>",
+			"tickets": ["<KEY>"]
+		}
+	],
+	"date": "<yyyy-MM-dd>",
+	"decisions": ["<one line per item of Needs Your Decision>"],
+	"jira_changes": ["<one line per proposed change>"],
+	"routing": [{"key": "<KEY>", "reason": "<one line>", "to": "<component or team>"}],
+	"tags": {"<KEY>": "<root cause tag from Classify>"},
+	"verdicts": [
+		{
+			"confidence": "Confirmed | Likely",
+			"covered_by": ["<KEY>"],
+			"evidence": "<file:line and the commit, branch, or pull request>",
+			"key": "<KEY>",
+			"proposed_change": "<the Jira change>",
+			"verdict": "Duplicate | Fixed on Master | Overlap | Related | Unique"
+		}
+	]
+}
+```
+
+The page takes the summary, priority, components, and fix sites of each ticket from the files of **Collect**. Never put a description, a reproduction, or a payload into `triage.json`.
+
 ## Workflow
 
 ### Collect
@@ -205,7 +244,15 @@ Never transition, close, or reassign a ticket unless the user asks for that chan
 
 ### Report
 
-Write `triage.md` and reply with:
+Write `triage.md` and `triage.json`, then render the page from the root of the `liferay-portal` checkout:
+
+```bash
+python3 -I "<skill directory>/scripts/render.py" --output "<output directory>"
+```
+
+It prints the path of `triage.html`. The page has a card per batch, the **Duplicate Flags**, **Routing**, **Needs Your Decision**, and **Proposed Jira Changes** sections, and a table of every ticket that can be filtered and sorted. It loads nothing from the network, so it stays on this machine. Do not publish it or upload it anywhere.
+
+Reply with:
 
 - The count of tickets per verdict and the number of batches.
 
@@ -215,4 +262,4 @@ Write `triage.md` and reply with:
 
 - The **Needs Your Decision** list.
 
-Give the full path of `triage.md`.
+Give the full paths of `triage.md` and `triage.html`.
