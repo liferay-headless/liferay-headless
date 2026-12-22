@@ -22,6 +22,7 @@ You orchestrate. Agents do the work, each with an instruction file in this skill
 
 - **Nothing public describes the problem**: commit messages, branch name, PR title and body, code comments, test names, language keys, log and exception messages. Follow "Security Changes" in `.claude/rules/commit.md`, and the `pr` skill's Security Mode.
 - **The run folder is private.** It lives at `~/.claude/security-fix/<KEY>/`, outside the repository, and holds the reproduction. Never copy anything from it into the repository, a commit, or a PR.
+- **Push and open the PR only in the private `liferay-portal-ee`**, never in the public `liferay-portal`: push the branch to your fork of `liferay-portal-ee`, and open the PR in the team's `liferay-portal-ee` (for the Headless team, `liferay-headless/liferay-portal-ee`).
 - **Never post anywhere except through the `pr` skill**, never comment on a PR, and never push to someone else's branch.
 - **Never mark a PR ready for review.** That stays a human decision.
 
@@ -103,7 +104,7 @@ A gate with no evidence fails: a test that could not run, or a path nobody could
 Fix mode only:
 
 1. Rebase on `<remote>/master` and rerun `pr-check` if anything changed.
-2. Push to your fork and run the `pr` skill. Open the PR as a draft.
+2. Push to your fork of `liferay-portal-ee` and run the `pr` skill with the team's `liferay-portal-ee` as its target. Open the PR as a draft.
 
 Then, in both modes, write `<run>/verdict.md` and reply with it:
 
