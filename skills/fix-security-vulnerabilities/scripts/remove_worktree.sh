@@ -83,7 +83,7 @@ function _check_pull_request {
 	pull_request_patch_id=$(_get_patch_id "${head}")
 
 	#
-	# The hashes differ when copy_onto.sh moved the commits, so compare the
+	# The hashes differ when the commits were rebased for the PR, so compare the
 	# changes instead.
 	#
 
