@@ -18,7 +18,7 @@ The rules and skills in `.claude` of `liferay-portal` apply as they are, in your
 Use the tickets that the user names. Otherwise, take open ones from the placeholder assignee, and tell the user which and why:
 
 ```
-filter = 62822 AND status = Open AND assignee = "PT User Headless" ORDER BY created DESC
+filter = 62822 AND status = Open AND assignee = "PT User Headless" ORDER BY duedate ASC
 ```
 
 Skip a ticket that is already fixed or has an open PR, needs a product decision, has neither a reproduction nor a root cause, or changes the same classes as one that is running.
