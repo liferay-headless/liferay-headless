@@ -23,14 +23,16 @@ function main {
 
 	_set_bash
 
-	export ANT_OPTS="${ANT_OPTS:--Xmx2560m}"
-	export LIFERAY_PROVISION_SKIP_TOMCAT=1
+	local settings_file="${HOME}/.claude/fix-security-vulnerabilities/${1}.json"
+
+	_write_settings "${settings_file}"
 
 	claude \
 		--bg \
 		--disallowedTools EnterPlanMode \
 		--name "${1}" \
 		--permission-mode auto \
+		--settings "${settings_file}" \
 		--worktree "${1}" \
 		-- "$(cat "${2}")"
 }
@@ -55,7 +57,7 @@ function _set_bash {
 	# variable. The hooks ignore their arguments, so pass them one.
 	#
 
-	local wrapper_dir="${HOME}/.claude/fix-tickets/bin"
+	local wrapper_dir="${HOME}/.claude/fix-security-vulnerabilities/bin"
 
 	mkdir -p "${wrapper_dir}"
 
@@ -92,6 +94,39 @@ function _set_java {
 	then
 		export PATH="${candidates_dir}/ant/current/bin:${PATH}"
 	fi
+}
+
+function _write_settings {
+	if [ -z "${JIRA_API_TOKEN:-}" ] || [ -z "${JIRA_API_USER:-}" ]
+	then
+		echo "Set JIRA_API_USER and JIRA_API_TOKEN first." >&2
+
+		exit 1
+	fi
+
+	#
+	# A running background service starts sessions with its own environment, so
+	# exported variables do not reach them. The file holds the Jira token:
+	# remove_worktree.sh deletes it.
+	#
+
+	mkdir -p "$(dirname "${1}")"
+
+	rm -f "${1}"
+
+	(
+		umask 077
+
+		jq --null-input "{
+			env: {
+				ANT_OPTS: (env.ANT_OPTS // \"-Xmx2560m\"),
+				JAVA_HOME: env.JAVA_HOME,
+				JIRA_API_TOKEN: env.JIRA_API_TOKEN,
+				JIRA_API_USER: env.JIRA_API_USER,
+				LIFERAY_PROVISION_SKIP_TOMCAT: \"1\"
+			} | with_entries(select(.value != null))
+		}" > "${1}"
+	)
 }
 
 main ${@+"${@}"}

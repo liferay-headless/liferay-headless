@@ -16,7 +16,7 @@ function main {
 
 	BUNDLES_DIR="${WORKTREE_DIR}/bundle"
 
-	READY_FILE="${BUNDLES_DIR}/.fix-tickets-ready"
+	READY_FILE="${BUNDLES_DIR}/.fix-security-vulnerabilities-ready"
 
 	if [ -f "${READY_FILE}" ]
 	then
