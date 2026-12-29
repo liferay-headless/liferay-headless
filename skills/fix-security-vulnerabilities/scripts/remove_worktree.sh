@@ -18,8 +18,13 @@ function main {
 
 	_check_session
 
-	if ! git worktree list --porcelain | grep --fixed-strings --line-regexp --quiet "worktree ${WORKTREE_DIR}"
+	if ! _is_registered
 	then
+		if [ -d "${WORKTREE_DIR}" ]
+		then
+			_die "Git no longer knows it, so its changes cannot be checked."
+		fi
+
 		rm -f "${SETTINGS_FILE}"
 
 		_remove_session
@@ -115,6 +120,10 @@ function _get_sessions {
 	claude agents --all --json | jq --arg cwd "${WORKTREE_DIR}" --arg name "${KEY}" --raw-output ".[] | select(.kind == \"background\" and (.cwd == \$cwd or .name == \$name)) | ${1} | .id"
 }
 
+function _is_registered {
+	git worktree list --porcelain | grep --fixed-strings --line-regexp --quiet "worktree ${WORKTREE_DIR}"
+}
+
 function _remove_session {
 	local i
 	local id
@@ -154,9 +163,33 @@ function _remove_worktree {
 
 	pkill -f "catalina.base=${WORKTREE_DIR}/" || true
 
-	if [ -d "${WORKTREE_DIR}" ]
+	if _is_registered
 	then
 		_die "The hook could not remove it."
+	fi
+
+	#
+	# Git forgets the worktree even when it cannot delete the whole directory,
+	# which happens when a Gradle daemon writes to it while it shuts down.
+	#
+
+	local i
+
+	for i in $(seq 1 5)
+	do
+		rm -fr "${WORKTREE_DIR}" 2> /dev/null || true
+
+		if [ ! -d "${WORKTREE_DIR}" ]
+		then
+			break
+		fi
+
+		sleep 2
+	done
+
+	if [ -d "${WORKTREE_DIR}" ]
+	then
+		_die "Some of its files could not be deleted."
 	fi
 
 	git worktree prune
