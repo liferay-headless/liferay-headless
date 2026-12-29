@@ -97,17 +97,9 @@ function _set_java {
 }
 
 function _write_settings {
-	if [ -z "${JIRA_API_TOKEN:-}" ] || [ -z "${JIRA_API_USER:-}" ]
-	then
-		echo "Set JIRA_API_USER and JIRA_API_TOKEN first." >&2
-
-		exit 1
-	fi
-
 	#
 	# A running background service starts sessions with its own environment, so
-	# exported variables do not reach them. The file holds the Jira token:
-	# remove_worktree.sh deletes it.
+	# exported variables do not reach them. remove_worktree.sh deletes the file.
 	#
 
 	mkdir -p "$(dirname "${1}")"
@@ -121,8 +113,6 @@ function _write_settings {
 			env: {
 				ANT_OPTS: (env.ANT_OPTS // \"-Xmx2560m\"),
 				JAVA_HOME: env.JAVA_HOME,
-				JIRA_API_TOKEN: env.JIRA_API_TOKEN,
-				JIRA_API_USER: env.JIRA_API_USER,
 				LIFERAY_PROVISION_SKIP_TOMCAT: \"1\"
 			} | with_entries(select(.value != null))
 		}" > "${1}"

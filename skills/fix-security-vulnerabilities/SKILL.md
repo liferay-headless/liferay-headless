@@ -11,6 +11,8 @@ name: fix-security-vulnerabilities
 
 Keep `<n>` tickets moving at a time (`--parallel`, two by default). Each ticket gets an independent `claude --bg --worktree <KEY>` session with its own worktree, portal, ports, and HSQL database. The session runs `/start-work`, skips plan mode, and goes on to an open PR, labeled `review-needed`, on its own. You choose the tickets, prepare the environments, watch the sessions, and report.
 
+The skill assumes that `${JIRA_API_USER}` and `${JIRA_API_TOKEN}` are set in every shell, for example in `~/.zshenv`. Never write them into a repository or a prompt.
+
 `<skill>` below is the folder of this file. Run everything from the main `liferay-portal` checkout.
 
 Do not run `pr-check`, and do not let a session run it. Every PR of this skill records it as skipped, with the reason `Skipped by request`. Never put the name of this skill in a PR, since it says what the PR is.
@@ -27,7 +29,6 @@ A PR, its branch, and its commits must read like any other change to the same co
 
 Check all of this first, and ask for everything that is missing in one message:
 
-- `${JIRA_API_USER}` and `${JIRA_API_TOKEN}` are set, and `/rest/api/3/myself` answers. Never write them into a repository, a shell profile, or a prompt. When the user pastes a token in the chat, tell them to revoke it at the end.
 - `gh auth status` passes, and the user can push to the target. `gh repo view <target> --json visibility` answers `PRIVATE`, and `gh label list --repo <target> --search review-needed` finds the label. A missing login only shows up when the fix is ready, so look now.
 - `java -version` reports 21 and `ant` runs. When they are missing, look in `~/.sdkman/candidates` before saying that they are not installed.
 - The main checkout is clean and has a built bundle, because each worktree copies it. Allow 16 GB of disk per worktree, and about 4 GB of memory per portal plus the builds.
@@ -73,7 +74,7 @@ A session does not accept an approval that you relay in a message, and it is rig
 	<skill>/scripts/launch.sh <KEY> <prompt file>
 	```
 
-	Always use the script. It passes `--worktree`, blocks the `EnterPlanMode` tool, runs in the `auto` permission mode, keeps the worktree hook from starting the portal with its MySQL settings, and passes the Jira credentials through a settings file that only the user can read, because exported variables do not reach a background session. It refuses a prompt that does not start with `/start-work`.
+	Always use the script. It passes `--worktree`, blocks the `EnterPlanMode` tool, runs in the `auto` permission mode, and keeps the worktree hook from starting the portal with its MySQL settings. It refuses a prompt that does not start with `/start-work`.
 
 1. Prepare each worktree. Run these in the background and at the same time, because the copy takes a few minutes:
 
