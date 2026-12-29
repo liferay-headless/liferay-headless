@@ -1,7 +1,7 @@
 ---
 
 allowed-tools: [AskUserQuestion, Bash, Read, SendMessage, ToolSearch, Write]
-argument-hint: "[ticket keys or URLs] [--parallel <n>] [--target <private org/repo>]"
+argument-hint: "[ticket keys or URLs] [--parallel <n>]"
 description: Fix several Liferay security vulnerability tickets at once, each with its own autonomous background Claude session, worktree, and portal, from picking the ticket to an open PR labeled review-needed and the cleanup. Use when asked to fix a list of security tickets, work through the security bugs of a board or swimlane, or keep a number of them going in parallel. For one ticket with a human gate at each step, use security-fix.
 name: fix-security-vulnerabilities
 
@@ -27,7 +27,7 @@ A board under `/jira/apps/.../structure/board/<id>` cannot be read through the J
 
 ## 2. Launch
 
-The target of the PRs is `liferay-headless/liferay-portal-ee` `master` unless the user names another private repository. Check that `gh` can push to it.
+The PRs go to `liferay-headless/liferay-portal-ee` `master`, which is private. Check that `gh` can push to it.
 
 1. When the main portal runs on HSQL, stop it while the worktrees copy its files. Ask first if you did not start it, and start it again afterward.
 
@@ -69,7 +69,7 @@ Look at the evidence yourself:
 
 - The new test failed without the fix and passed with it, and the related integration tests ran. Read the counts, since `BUILD SUCCESSFUL` does not prove it.
 - The diff closes every way to reach the same code, and users who were allowed to do this before still can.
-- The PR is in the private target, lists only the commits of the fix, has the `review-needed` label, and does not describe the problem.
+- The PR is in `liferay-headless/liferay-portal-ee`, lists only the commits of the fix, has the `review-needed` label, and does not describe the problem.
 
 Report the result, what was not tested, and any risk to the user, not in the PR.
 
