@@ -33,21 +33,13 @@ The PRs go to `liferay-headless/liferay-portal-ee` `master`, which is private. C
 
 1. Fill in [prompt.md](prompt.md) for each ticket, outside the repository. A session does not accept an approval that you relay later, so everything that the user approves has to be in the prompt. Remove the steps that the user does not want.
 
-1. Launch each session, a few seconds apart:
+1. Launch each ticket in the background, a few seconds apart:
 
 	```bash
 	<skill>/scripts/launch.sh <KEY> <prompt file>
 	```
 
-	It runs `claude --bg --worktree <KEY>` in the `auto` permission mode with plan mode blocked, and requires a prompt that starts with `/start-work`.
-
-1. Prepare each worktree, in the background and at the same time:
-
-	```bash
-	<skill>/scripts/prepare_worktree.sh <KEY>
-	```
-
-	It waits for the worktree hook and overrides what the hook sets: an empty HSQL database instead of MySQL, no setup wizard, no forced password change, and an Arquillian port that test clients do not take. Then it starts the portal and checks the login.
+	It runs `claude --bg --worktree <KEY>` in the `auto` permission mode with plan mode blocked, and requires a prompt that starts with `/start-work`. Then it waits for the worktree hook and overrides what the hook sets: an empty HSQL database instead of MySQL, no setup wizard, no forced password change, and an Arquillian port that test clients do not take. It ends when the portal is up and the login works. If only that part fails, fix the cause and run `<skill>/scripts/prepare_worktree.sh <KEY>` instead of launching again.
 
 1. Confirm with `claude agents --json --all` that each session is `working`. When one ended at once, the reason is in `~/.claude/daemon.log`.
 

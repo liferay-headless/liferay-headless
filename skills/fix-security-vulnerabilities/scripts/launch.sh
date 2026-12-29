@@ -35,6 +35,8 @@ function main {
 		--settings "${settings_file}" \
 		--worktree "${1}" \
 		-- "$(cat "${2}")"
+
+	"$(dirname "${BASH_SOURCE[0]}")/prepare_worktree.sh" "${1}"
 }
 
 function _set_bash {
