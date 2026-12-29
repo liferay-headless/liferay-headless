@@ -11,7 +11,7 @@ name: fix-security-vulnerabilities
 
 Keep `<n>` tickets moving at a time (`--parallel`, two by default), each in its own background session, worktree, and portal, up to an open PR labeled `review-needed`.
 
-The rules and skills in `.claude` of `liferay-portal` apply as they are, in your session and in the ones you launch. This skill only describes what they do not cover. `<skill>` below is the folder of this file. Run everything from the main `liferay-portal` checkout, which needs a built bundle.
+The rules and skills in `.claude` of `liferay-portal` apply as they are, in your session and in the ones you launch. This skill only describes what they do not cover. `<skill>` below is the folder of this file. Run everything from the main `liferay-portal` checkout, which needs a built bundle, with MySQL running and open to `root` without a password.
 
 ## 1. Choose the Tickets
 
@@ -29,8 +29,6 @@ A board under `/jira/apps/.../structure/board/<id>` cannot be read through the J
 
 The PRs go to `liferay-headless/liferay-portal-ee` `master`, which is private. Check that `gh` can push to it.
 
-1. When the main portal runs on HSQL, stop it while the worktrees copy its files. Ask first if you did not start it, and start it again afterward.
-
 1. Fill in [prompt.md](prompt.md) for each ticket, outside the repository. A session does not accept an approval that you relay later, so everything that the user approves has to be in the prompt. Remove the steps that the user does not want.
 
 1. Launch each ticket in the background, a few seconds apart:
@@ -39,7 +37,7 @@ The PRs go to `liferay-headless/liferay-portal-ee` `master`, which is private. C
 	<skill>/scripts/launch.sh <KEY> <prompt file>
 	```
 
-	It runs `claude --bg --worktree <KEY>` in the `auto` permission mode with plan mode blocked, and requires a prompt that starts with `/start-work`. Then it waits for the worktree hook and overrides what the hook sets: an empty HSQL database instead of MySQL, no setup wizard, no forced password change, and an Arquillian port that test clients do not take. It ends when the portal is up and the login works. If only that part fails, fix the cause and run `<skill>/scripts/prepare_worktree.sh <KEY>` instead of launching again.
+	It runs `claude --bg --worktree <KEY>` in the `auto` permission mode with plan mode blocked, and requires a prompt that starts with `/start-work`. Then it waits for the worktree hook, turns off the setup wizard and the forced password change, moves the Arquillian port away from the one that test clients take, and starts the portal. It ends when the portal is up and the login works. If only that part fails, fix the cause and run `<skill>/scripts/prepare_worktree.sh <KEY>` instead of launching again.
 
 1. Confirm with `claude agents --json --all` that each session is `working`. When one ended at once, the reason is in `~/.claude/daemon.log`.
 
@@ -73,6 +71,6 @@ A session cannot remove its own worktree. Once it has ended and you have checked
 <skill>/scripts/remove_worktree.sh <KEY> <PR URL>
 ```
 
-It removes the session, the portal, the worktree, and the local branch. It refuses when the session is working, something is uncommitted, or the PR does not hold the same change. Do not force it. When a session ended without a PR, ask the user whether to finish or drop the work.
+It removes the session, the portal, the database, the worktree, and the local branch. It refuses when the session is working, something is uncommitted, or the last commit is not in the PR. Do not force it. When a session ended without a PR, ask the user whether to finish or drop the work.
 
 Then launch the next ticket. At the end, report every worktree of this run that remains and why.
